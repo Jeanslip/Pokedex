@@ -221,6 +221,7 @@ body{font-family:var(--mono);color:var(--ink);display:flex;justify-content:cente
 .art{animation:float 3.2s ease-in-out infinite}
 .screen::after{content:"";position:absolute;left:0;right:0;top:0;height:100%;background:linear-gradient(transparent 35%,rgba(255,255,255,.75) 50%,transparent 65%);transform:translateY(-100%);opacity:0;pointer-events:none}
 .screen.scan::after{animation:scan .5s ease-out}
+#desc{white-space:pre-line}
 .name.slide,.genus.slide{animation:slideIn .3s ease both}
 .type{animation:popIn .3s ease both}
 .type:nth-child(2){animation-delay:.08s}
@@ -428,7 +429,7 @@ function renderTab(anim){
   document.querySelectorAll(".tabs button").forEach((b,k)=>{b.classList.toggle("active",b.dataset.t===tab); b.textContent=u.tabs[k];});
   if(tab==="info"){
     L.innerHTML='<div id="desc"></div><div class="fact"><b>'+u.fact+'</b>'+esc(t.fact)+'</div>';
-    if(anim) typeText($("desc"), t.desc); else $("desc").textContent=t.desc;
+    const full=D(t).join("\n\n"); if(anim) typeText($("desc"), full); else $("desc").textContent=full;
   } else if(tab==="evo"){
     const ch=CHAINS[p.ch]; let h='<div class="h">'+u.evo+'</div>';
     if(ch.n.length<2){ h+='<div class="kv">'+u.noevo+'</div>'; }
@@ -484,7 +485,7 @@ function speak(){
   if(speaking){ stopSpeak(); return; }
   loadVoices();
   const p=DATA[idx], t=p[lang];
-  const text = `${t.name}. ${t.genus}. ${t.desc} ${UI[lang].factSay} ${t.fact}`;
+  const text = ttsFix(`${t.name}. ${t.genus}. ${D(t).join(" ")} ${UI[lang].factSay} ${t.fact}`);
   const u=new SpeechSynthesisUtterance(text);
   u.lang = lang==="fr" ? "fr-FR" : "ru-RU";
   const v=pickVoice(lang);
@@ -499,11 +500,11 @@ function speak(){
 /* ---------- list ---------- */
 function buildGrid(q=""){
   const g=$("grid"); g.innerHTML="";
-  const s=q.trim().toLowerCase();
+  const s=norm(q.trim());
   const frag=document.createDocumentFragment(); let k=0;
   DATA.forEach((p,i)=>{
     const n=p[lang].name, other=p[lang==="fr"?"ru":"fr"].name;
-    if(s && !(String(p.id)===s.replace(/^0+/,"") || n.toLowerCase().includes(s) || other.toLowerCase().includes(s))) return;
+    if(s && !(String(p.id)===s.replace(/^0+/,"") || norm(n).includes(s) || norm(other).includes(s))) return;
     const c=document.createElement("button"); c.className="cell"+(i===idx?" cur":""); c.style.animationDelay=(s?0:Math.min(k++,20)*18)+"ms";
     c.innerHTML=`<img loading="lazy" src="${p.img}" alt=""><b>${pad(p.id)}</b><span></span>`;
     c.querySelector("span").textContent=n;
@@ -566,6 +567,31 @@ function shrink(file){ return new Promise((ok,ko)=>{ const r=new FileReader(); r
   const M=720, k=Math.min(1,M/Math.max(im.width,im.height)); const c=document.createElement("canvas"); c.width=Math.round(im.width*k); c.height=Math.round(im.height*k);
   c.getContext("2d").drawImage(im,0,0,c.width,c.height); ok(c.toDataURL("image/jpeg",0.82)); }; im.src=r.result; }; r.readAsDataURL(file); }); }
 
+/* ---------- recherche & prononciation ---------- */
+const norm = x => String(x).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/ё/g,"е");
+const D = t => (Array.isArray(t.descs) && t.descs.length) ? t.descs : [t.desc];
+/* Prononciation : [texte écrit, texte lu par la voix]. Modifiable : le texte affiché ne change pas. */
+const PRON = {
+  fr: [
+    [/Pikachu/g,"Pikatchou"],[/Raichu/g,"Raïtchou"],[/Mewtwo/g,"Miou-tou"],[/\bMew\b/g,"Miou"],
+    [/M\. Mime/g,"Monsieur Mime"],[/Nidoran♀/g,"Nidoran femelle"],[/Nidoran♂/g,"Nidoran mâle"],
+    [/Poké ?[Bb]all/g,"Poké-bôle"],[/Team Rocket/g,"Tîme Roquette"]
+  ],
+  ru: [
+    [/Pokémon/g,"покемон"],[/Nintendo/g,"Нинтендо"],[/\bIQ\b/g,"ай-кью"],[/ °C/g," градусов Цельсия"],
+    [/\bAlpha\b/g,"Альфа"],[/\bOmega\b/g,"Омега"],[/\bRuby\b/g,"Руби"],[/\bSapphire\b/g,"Сапфир"],
+    [/\bDiamond\b/g,"Даймонд"],[/\bPearl\b/g,"Перл"],[/\bGold\b/g,"Голд"],[/\bSilver\b/g,"Силвер"],
+    [/\bSun\b/g,"Сан"],[/\bMoon\b/g,"Мун"],[/\bScarlet\b/g,"Скарлет"],[/\bViolet\b/g,"Вайолет"],
+    [/\bX\b/g,"икс"],[/\bY\b/g,"игрек"],[/Команды R\b/g,"Команды Эр"],
+    [/\bIvysaur\b/g,"Айвизавр"],[/\bEkans\b/g,"Экансс"],[/\bArbok\b/g,"Арбок"],
+    [/\bArticuno\b/g,"Артикуно"],[/\bZapdos\b/g,"Запдос"],[/\bMoltres\b/g,"Молтрес"],
+    [/\bbell\b/g,"белл"],[/\bchar\b/g,"чар"],[/\bdude\b/g,"дьюд"],[/\bgeo\b/g,"джио"],[/\bgrime\b/g,"грайм"],
+    [/\bivy\b/g,"айви"],[/\bkobra\b/g,"кобра"],[/\bplume\b/g,"плюм"],[/\bsand\b/g,"сэнд"],[/\bshrew\b/g,"шру"],
+    [/\bsnake\b/g,"снейк"],[/\bsprout\b/g,"спраут"],[/\bvile\b/g,"вайл"],[/\bvulpes\b/g,"вульпес"]
+  ]
+};
+function ttsFix(t){ (PRON[lang]||[]).forEach(([re,r])=>{ t=t.replace(re,r); }); return t; }
+
 /* ---------- animations ---------- */
 function replay(el,cls){ el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); }
 function confetti(n){
@@ -589,7 +615,7 @@ function maskName(text,name,rep){
 }
 function say(text){
   if(!synth) return; loadVoices(); synth.cancel();
-  const u=new SpeechSynthesisUtterance(text); u.lang=lang==="fr"?"fr-FR":"ru-RU";
+  const u=new SpeechSynthesisUtterance(ttsFix(text)); u.lang=lang==="fr"?"fr-FR":"ru-RU";
   const v=pickVoice(lang); if(v) u.voice=v; u.rate=0.95; u.pitch=1.05; synth.speak(u);
 }
 function pickMode(){ const r=Math.random(); return r<0.4?"sil":r<0.7?"desc":"stats"; }
@@ -603,9 +629,11 @@ function quizShow(){
   Q.locked=false; stopSpeak();
   $("qScore").textContent=a.score+" "+Q.score+"/"+QN;
   let clue="";
-  if(q.mode==="desc") clue=maskName(t.desc,t.name,"???");
+  if(q.di===undefined) q.di=Math.floor(Math.random()*1000);
+  const dd=D(t)[q.di%D(t).length];
+  if(q.mode==="desc") clue=maskName(dd,t.name,"???");
   else if(q.mode==="stats") clue=t.genus+"\n"+p.types.map(id=>TYPES[lang][id]).join(" / ")+"\n"+u.h+" : "+fmt(p.h)+" "+u.m+" · "+u.w+" : "+fmt(p.w)+" "+u.kg;
-  q.say=a[q.mode]+(q.mode==="desc"?" "+maskName(t.desc,t.name,a.say):q.mode==="stats"?" "+clue.replace(/\n/g,". "):"");
+  q.say=a[q.mode]+(q.mode==="desc"?" "+maskName(dd,t.name,a.say):q.mode==="stats"?" "+clue.replace(/\n/g,". "):"");
   $("qBody").innerHTML=
     '<div class="qq">'+a.q+' '+(Q.n+1)+'/'+QN+'</div>'+
     '<div class="qpic'+(q.mode==="sil"?' sil':'')+'" id="qPic">'+(q.mode==="sil"?'<img src="'+p.img+'" alt="">':'<span class="qmark">?</span>')+'</div>'+
