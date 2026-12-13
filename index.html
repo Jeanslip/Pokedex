@@ -180,6 +180,8 @@ body{font-family:var(--mono);color:var(--ink);display:flex;justify-content:cente
 
 /* ---------- quiz ---------- */
 .mid .pill{padding:7px 10px}
+#vSel{font:inherit;font-size:16px;font-weight:700;padding:11px 10px;border-radius:10px;border:3px solid #3b3b3b;background:#fff;color:var(--ink)}
+.ed small{font-size:12px;line-height:1.45;color:#555}
 .qscore{flex:1;font-family:var(--pix);font-size:10px;color:var(--accent)}
 .qbody{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;display:flex;flex-direction:column;gap:10px;padding-bottom:8px}
 .qq{font-family:var(--pix);font-size:9px;color:var(--accent);line-height:1.5}
@@ -274,7 +276,7 @@ body{font-family:var(--mono);color:var(--ink);display:flex;justify-content:cente
     <div class="bezel-top"><i></i><i></i></div>
     <div class="screen" id="screen">
       <div class="scr-head"><span id="num">N°001</span><span id="count">1/151</span></div>
-      <div class="art"><img id="img" alt=""></div>
+      <div class="art" id="art"><img id="img" alt=""></div>
       <div class="scr-foot">
         <div class="name" id="name"></div>
         <div class="genus" id="genus"></div>
@@ -325,8 +327,16 @@ body{font-family:var(--mono);color:var(--ink);display:flex;justify-content:cente
   <input type="file" id="file" accept="image/*" hidden>
   <input id="edName" type="text" maxlength="16" autocomplete="off" autocorrect="off" spellcheck="false">
   <div class="seg"><button data-g="f" id="gF"></button><button data-g="m" id="gM"></button></div>
+  <button class="pill wide" id="btnVoice"></button>
   <div class="ed-actions"><button class="pill" id="btnCancel"></button><button class="pill ok" id="btnSave"></button></div>
   <button class="link" id="btnReset"></button>
+</div></div>
+<div class="card" id="voiceCard"><div class="card-inner ed">
+  <b id="vTitle"></b>
+  <select id="vSel"></select>
+  <button class="pill wide" id="vTest"></button>
+  <small id="vHint"></small>
+  <button class="pill ok wide" id="vOk"></button>
 </div></div>
 <div class="list" id="quiz">
   <div class="list-inner">
@@ -403,6 +413,7 @@ function render(anim=true){
   st.textContent=`${fmt(p.h)} ${u.m} · ${fmt(p.w)} ${u.kg}`; types.appendChild(st);
   renderTab(anim);
   store.set("idx",idx);
+  fitAll();
 }
 function applyLang(){
   const u=UI[lang];
@@ -410,7 +421,7 @@ function applyLang(){
   document.querySelectorAll(".lang button").forEach(b=>b.classList.toggle("active",b.dataset.l===lang));
   $("btnList").textContent=u.list; $("btnRandom").textContent=u.random; $("btnBeep").textContent=u.beep;
   $("btnBeep").classList.toggle("off",!beepOn);
-  $("btnQuiz").textContent=QI[lang].btn;
+  $("btnQuiz").textContent=QI[lang].btn; $("btnVoice").textContent=VI[lang].btn;
   $("lblSpeak").textContent=speaking?u.stop:u.read;
   $("search").placeholder=u.search;
   renderTrainer();
@@ -468,33 +479,48 @@ const synth = window.speechSynthesis;
 let voices=[];
 function loadVoices(){ voices = synth ? synth.getVoices() : []; }
 if(synth){ loadVoices(); synth.onvoiceschanged = loadVoices; }
+const NOVELTY=/^(Eddy|Flo|Grandma|Grandpa|Reed|Rocko|Sandy|Shelley|Bad News|Bahh|Bells|Boing|Bubbles|Cellos|Good News|Jester|Organ|Superstar|Trinoids|Whisper|Wobble|Zarvox)\b/i;
+const GOODV=/premium|renforc|прем|enhanced|am[eé]lior|улучш|расшир/i;
+const vScore=(v,l)=>{ let n=0; const nm=v.name||""; const lg=v.lang.toLowerCase().replace("_","-");
+  if(lg===(l==="fr"?"fr-fr":"ru-ru")) n+=2;
+  if(/premium|renforc|прем/i.test(nm)) n+=6;
+  if(/enhanced|am[eé]lior|улучш|расшир/i.test(nm)) n+=4;
+  if(v.localService) n+=1;
+  if(NOVELTY.test(nm)) n-=20;
+  return n; };
+function voiceList(l){ return voices.filter(v=>v.lang && v.lang.toLowerCase().replace("_","-").startsWith(l)).sort((a,b)=>vScore(b,l)-vScore(a,l)); }
 function pickVoice(l){
-  const list=voices.filter(v=>v.lang && v.lang.toLowerCase().replace("_","-").startsWith(l));
-  if(!list.length) return null;
-  const pref = l==="fr" ? ["fr-fr"] : ["ru-ru"];
-  const score=v=>{let s=0; if(pref.includes(v.lang.toLowerCase().replace("_","-"))) s+=2; if(/enhanced|premium|améliorée|улучш/i.test(v.name)) s+=3; if(v.localService) s+=1; return s;};
-  return list.sort((a,b)=>score(b)-score(a))[0];
+  const list=voiceList(l); if(!list.length) return null;
+  const want=store.get("voice_"+l,"");
+  return (want && list.find(v=>v.name===want)) || list[0];
+}
+let talkT=null;
+function cancelTalk(){ clearTimeout(talkT); if(synth) synth.cancel(); }
+/* iOS coupe souvent le début de la phrase : on laisse un court délai après l'annulation
+   et on envoie d'abord une phrase muette qui « absorbe » la coupure. */
+function talk(text,onend){
+  if(!synth) return;
+  loadVoices(); cancelTalk();
+  const l=lang, v=pickVoice(l), code=l==="fr"?"fr-FR":"ru-RU";
+  const mk=t=>{ const u=new SpeechSynthesisUtterance(t); u.lang=code; if(v) u.voice=v; return u; };
+  const w=mk(". "); w.volume=0;
+  const u=mk(ttsFix(text)); u.rate=0.92; u.pitch=1;
+  if(onend) u.onend=u.onerror=onend;
+  talkT=setTimeout(()=>{ synth.speak(w); synth.speak(u); },160);
 }
 function setSpeaking(on){
   speaking=on; $("btnSpeak").classList.toggle("speaking",on); $("ledVoice").classList.toggle("on",on); $("bigled").classList.toggle("on",on);
   $("lblSpeak").textContent=on?UI[lang].stop:UI[lang].read;
 }
-function stopSpeak(){ if(synth){ synth.cancel(); } setSpeaking(false); }
+function stopSpeak(){ cancelTalk(); setSpeaking(false); }
 function speak(){
   if(!synth){ toast("Lecture vocale indisponible"); return; }
   if(speaking){ stopSpeak(); return; }
   loadVoices();
-  const p=DATA[idx], t=p[lang];
-  const text = ttsFix(`${t.name}. ${t.genus}. ${D(t).join(" ")} ${UI[lang].factSay} ${t.fact}`);
-  const u=new SpeechSynthesisUtterance(text);
-  u.lang = lang==="fr" ? "fr-FR" : "ru-RU";
-  const v=pickVoice(lang);
-  if(v) u.voice=v; else if(voices.length) toast(UI[lang].noVoice);
-  u.rate=0.95; u.pitch=1.05;
-  u.onend=u.onerror=()=>setSpeaking(false);
-  synth.cancel();
+  const t=DATA[idx][lang];
+  if(!pickVoice(lang) && voices.length) toast(UI[lang].noVoice);
   setSpeaking(true);
-  synth.speak(u);
+  talk(`${t.name}. ${t.genus}. ${D(t).join(" ")} ${UI[lang].factSay} ${t.fact}`,()=>setSpeaking(false));
 }
 
 /* ---------- list ---------- */
@@ -524,7 +550,7 @@ let tt; function toast(m){ const t=$("toast"); t.textContent=m; t.classList.add(
 document.querySelectorAll(".dpad button").forEach(b=>b.addEventListener("click",()=>go(idx+Number(b.dataset.step))));
 document.querySelectorAll(".lang button").forEach(b=>b.addEventListener("click",()=>{ if(lang===b.dataset.l) return; stopSpeak(); lang=b.dataset.l; beep(1200); applyLang(); render(false); }));
 document.querySelectorAll(".tabs button").forEach(b=>b.addEventListener("click",()=>{ if(tab===b.dataset.t) return; tab=b.dataset.t; beep(1100,0.04); renderTab(false); }));
-$("btnSpeak").addEventListener("click",()=>{ beep(1320,0.04); speak(); });
+$("btnSpeak").addEventListener("click",()=>{ if(vFired){ vFired=false; return; } beep(1320,0.04); speak(); });
 $("btnList").addEventListener("click",openList);
 let lp=null, lpFired=false;
 $("btnTrainer").addEventListener("touchstart",()=>{ lpFired=false; lp=setTimeout(()=>{ lpFired=true; openEditor(); },600); },{passive:true});
@@ -597,6 +623,22 @@ const PRON = {
 function ttsFix(t){ (PRON[lang]||[]).forEach(([re,r])=>{ t=t.replace(re,r); }); return t; }
 
 /* ---------- animations ---------- */
+/* ---------- ajustement à l'écran (nom jamais coupé) ---------- */
+function fitText(el,max,min){
+  el.style.whiteSpace="nowrap"; el.style.fontSize=max+"px"; let f=max;
+  while(el.scrollWidth>el.clientWidth+1 && f>min){ f--; el.style.fontSize=f+"px"; }
+}
+function fitAll(){
+  fitText($("name"),17,9); fitText($("genus"),14,9);
+  const lcd=$("lcd"), scr=$("screen"), art=$("art"), vh=window.innerHeight||800;
+  art.style.minHeight=""; lcd.style.minHeight="90px";
+  let h=Math.max(Math.round(vh*(vh<=700?0.24:0.26)),100); lcd.style.height=h+"px";
+  let g=0; while(g++<40 && h>100 && scr.scrollHeight>scr.clientHeight+1){ h-=8; lcd.style.height=h+"px"; }
+  if(scr.scrollHeight>scr.clientHeight+1) art.style.minHeight="60px";
+}
+if(document.fonts && document.fonts.ready) document.fonts.ready.then(fitAll);
+window.addEventListener("resize",fitAll); window.addEventListener("orientationchange",()=>setTimeout(fitAll,250));
+
 function firstSentences(x,n){ const m=x.match(/[^.!?…]+[.!?…]+/g); return m?m.slice(0,n).join(" ").trim():x; }
 function replay(el,cls){ el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); }
 function confetti(n){
@@ -606,6 +648,26 @@ function confetti(n){
     p.style.setProperty("--dx",(Math.random()*160-80)+"px"); p.style.setProperty("--r",(Math.random()*720-360)+"deg"); p.style.animationDelay=(Math.random()*0.35)+"s"; c.appendChild(p); }
   document.body.appendChild(c); setTimeout(()=>c.remove(),2400);
 }
+/* ---------- choix de la voix ---------- */
+const VI={
+ fr:{btn:"VOIX",title:"CHOISIR LA VOIX",auto:"Automatique",test:"TESTER",ok:"OK",phrase:"Bonjour ! Je suis Pikachu, un Pokémon de type Électrik.",hint:"Choisis la plus naturelle. Les voix « améliorées » ou « premium » (★) sont les meilleures : Réglages › Accessibilité › Contenu énoncé › Voix.",none:"Aucune voix améliorée détectée sur cet iPhone."},
+ ru:{btn:"ГОЛОС",title:"ВЫБРАТЬ ГОЛОС",auto:"Авто",test:"ПРОВЕРИТЬ",ok:"OK",phrase:"Привет! Я Пикачу, покемон типа Электро.",hint:"Выбери самый естественный. Лучшие — «улучшенные» или «премиум» (★): Настройки › Универсальный доступ › Устный контент › Голоса.",none:"Улучшенные голоса не найдены на этом iPhone."}
+};
+function openVoice(){
+  loadVoices(); const a=VI[lang], list=voiceList(lang), want=store.get("voice_"+lang,"");
+  $("vTitle").textContent=a.title; $("vTest").textContent=a.test; $("vOk").textContent=a.ok;
+  $("vSel").innerHTML='<option value="">'+esc(a.auto)+'</option>'+list.map(v=>'<option value="'+esc(v.name)+'"'+(v.name===want?' selected':'')+'>'+esc(v.name)+(GOODV.test(v.name)?' ★':'')+'</option>').join("");
+  $("vHint").textContent=a.hint+(list.some(v=>GOODV.test(v.name))?"":" "+a.none);
+  $("editor").classList.remove("open"); $("voiceCard").classList.add("open");
+}
+$("btnVoice").addEventListener("click",openVoice);
+$("vSel").addEventListener("change",()=>{ store.set("voice_"+lang,$("vSel").value); });
+$("vTest").addEventListener("click",()=>{ beep(1320,0.04); say(VI[lang].phrase); });
+$("vOk").addEventListener("click",()=>{ cancelTalk(); $("voiceCard").classList.remove("open"); });
+let vlp=null, vFired=false;
+$("btnSpeak").addEventListener("touchstart",()=>{ vFired=false; vlp=setTimeout(()=>{ vFired=true; openVoice(); },800); },{passive:true});
+["touchend","touchmove","touchcancel"].forEach(ev=>$("btnSpeak").addEventListener(ev,()=>clearTimeout(vlp),{passive:true}));
+
 /* ---------- quiz ---------- */
 const QI={
  fr:{btn:"QUIZ",q:"QUESTION",sil:"Qui est ce Pokémon ?",desc:"De quel Pokémon parle-t-on ?",stats:"Qui suis-je ?",next:"SUIVANT",fin:"RÉSULTAT",ok:"Bravo !",ko:"Raté ! C’était",score:"Score",best:"Record",again:"REJOUER",quit:"QUITTER",end:"Partie terminée !",say:"ce Pokémon"},
@@ -618,11 +680,7 @@ function maskName(text,name,rep){
   const st=(lang==="ru"&&name.length>4)?name.slice(0,-1):name;
   return text.replace(new RegExp(st.replace(/[.*+?^${}()|[\]\\]/g,"\\$&"),"gi"),rep);
 }
-function say(text){
-  if(!synth) return; loadVoices(); synth.cancel();
-  const u=new SpeechSynthesisUtterance(ttsFix(text)); u.lang=lang==="fr"?"fr-FR":"ru-RU";
-  const v=pickVoice(lang); if(v) u.voice=v; u.rate=0.95; u.pitch=1.05; synth.speak(u);
-}
+function say(text){ if(!synth) return; talk(text); }
 function pickMode(){ const r=Math.random(); return r<0.4?"sil":r<0.7?"desc":"stats"; }
 function quizStart(){
   const all=[...DATA.keys()];
@@ -676,7 +734,7 @@ function quizEnd(){
   if(Q.score>=7){ confetti(50); beep(784,0.1); setTimeout(()=>beep(988,0.1),130); setTimeout(()=>beep(1319,0.2),260); }
 }
 function openQuiz(){ stopSpeak(); beep(990); $("quiz").classList.add("open"); quizStart(); }
-function closeQuiz(){ if(synth) synth.cancel(); $("quiz").classList.remove("open"); }
+function closeQuiz(){ cancelTalk(); $("quiz").classList.remove("open"); }
 $("btnQuiz").addEventListener("click",openQuiz);
 $("qClose").addEventListener("click",closeQuiz);
 
